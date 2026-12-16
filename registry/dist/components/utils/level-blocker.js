@@ -5,9 +5,14 @@
   const { forEachCommentItem } = coreApis.componentApis.utils.commentApis
   const { forEachFeedsCard } = coreApis.componentApis.feeds.api
   const { getJsonWithCredentials } = coreApis.ajax
-  const { childListSubtree, urlChange, videoChange } = coreApis.observer
+  const { childList, childListSubtree, urlChange, videoChange } = coreApis.observer
   const { select } = coreApis.spinQuery
-  const { addComponentListener, removeComponentListener, getComponentSettings } = coreApis.settings
+  const {
+    addComponentListener,
+    removeComponentListener,
+    getComponentSettings,
+    isComponentEnabled,
+  } = coreApis.settings
   const { delay, getNumberValidator, getUID, getVue2Data, matchCurrentPage } = coreApis.utils
   const { useScopedConsole } = coreApis.utils.log
   const { videoAndBangumiUrls } = coreApis.utils.urls
@@ -15,6 +20,44 @@
   const componentName = 'levelBlocker'
   const displayName = '等级屏蔽器'
   const logger = useScopedConsole(displayName)
+
+  /** 存在视频/动态卡片列表的页面 */
+  const videoListUrls = [
+    /^https:\/\/www\.bilibili\.com\/$/,
+    /^https:\/\/www\.bilibili\.com\/index\.html$/,
+    /^https:\/\/www\.bilibili\.com\/v\//,
+    /^https:\/\/www\.bilibili\.com\/c\//,
+    /^https:\/\/www\.bilibili\.com\/watchlater\//,
+    /^https:\/\/search\.bilibili\.com\//,
+    /^https:\/\/t\.bilibili\.com\//,
+    /^https:\/\/space\.bilibili\.com\//,
+    /^https:\/\/www\.bilibili\.com\/video\//,
+    /^https:\/\/www\.bilibili\.com\/list\//,
+    /^https:\/\/www\.bilibili\.com\/medialist\//,
+    /^https:\/\/www\.bilibili\.com\/bangumi\/play\//,
+    /^https:\/\/www\.bilibili\.com\/festival\//,
+  ]
+
+  /** 存在评论区的页面 */
+  const commentPageUrls = [
+    /^https:\/\/www\.bilibili\.com\/video\//,
+    /^https:\/\/www\.bilibili\.com\/list\//,
+    /^https:\/\/www\.bilibili\.com\/medialist\//,
+    /^https:\/\/www\.bilibili\.com\/bangumi\/play\//,
+    /^https:\/\/www\.bilibili\.com\/festival\//,
+    /^https:\/\/www\.bilibili\.com\/opus\//,
+    /^https:\/\/www\.bilibili\.com\/read\/cv/,
+    /^https:\/\/www\.bilibili\.com\/audio\//,
+    /^https:\/\/t\.bilibili\.com\//,
+    /^https:\/\/space\.bilibili\.com\//,
+  ]
+
+  const componentUrlInclude = [
+    ...videoListUrls,
+    /^https:\/\/www\.bilibili\.com\/opus\//,
+    /^https:\/\/www\.bilibili\.com\/read\/cv/,
+    /^https:\/\/www\.bilibili\.com\/audio\//,
+  ]
 
   const HideMode = {
     Hidden: '完全隐藏',
@@ -124,10 +167,16 @@
   line-height: 1.4;
   cursor: pointer;
   user-select: none;
-  color: var(--be-color-text-secondary, #666);
-  background-color: var(--be-color-card-bg, rgba(136, 136, 136, 0.1));
-  border: 1px dashed var(--be-color-border, rgba(136, 136, 136, 0.25));
+  color: #666;
+  background-color: rgba(136, 136, 136, 0.1);
+  border: 1px dashed rgba(136, 136, 136, 0.28);
   transition: background-color 0.2s ease;
+}
+body.dark .be-level-blocked-collapsed:not(.be-level-temp-show):not(.be-level-force-show)::before,
+body.dark .be-level-video-collapsed:not(.be-level-temp-show):not(.be-level-force-show)::before {
+  color: var(--be-color-text-content, #bbb);
+  background-color: var(--be-color-card-bg, #282828);
+  border-color: var(--be-color-card-border, #333);
 }
 .be-level-video-collapsed:not(.be-level-temp-show):not(.be-level-force-show)::before {
   content: attr(data-be-video-blocked-label);
@@ -139,19 +188,23 @@
 .be-level-video-collapsed:not(.be-level-temp-show):not(.be-level-force-show):hover::before {
   background-color: rgba(136, 136, 136, 0.18);
 }
+body.dark .be-level-blocked-collapsed:not(.be-level-temp-show):not(.be-level-force-show):hover::before,
+body.dark .be-level-video-collapsed:not(.be-level-temp-show):not(.be-level-force-show):hover::before {
+  background-color: var(--be-color-button-bg-hover, rgba(255, 255, 255, 0.12));
+}
 #be-level-blocker-stats-badge {
   position: fixed;
-  left: 16px;
-  bottom: 16px;
-  z-index: 9999;
+  right: 76px;
+  bottom: 18px;
+  z-index: 999;
   padding: 6px 12px;
   border-radius: 999px;
   font-size: 12px;
   line-height: 1.4;
   cursor: pointer;
   border: 1px solid rgba(136, 136, 136, 0.28);
-  background-color: var(--be-color-panel-bg, rgba(255, 255, 255, 0.92));
-  color: var(--be-color-text-title, #333);
+  background-color: rgba(255, 255, 255, 0.92);
+  color: #333;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
   backdrop-filter: blur(8px);
   transition: transform 0.15s ease, border-color 0.15s ease;
@@ -165,8 +218,9 @@
   color: var(--theme-color, #00a1d6);
 }
 body.dark #be-level-blocker-stats-badge {
-  background-color: var(--be-color-panel-bg, rgba(34, 34, 34, 0.92));
+  background-color: var(--be-color-panel-bg, #222);
   color: var(--be-color-text-title, #eee);
+  border-color: var(--be-color-panel-border, #333);
 }
 #be-level-video-page-overlay {
   position: absolute;
@@ -187,7 +241,7 @@ body.dark #be-level-blocker-stats-badge {
   border-radius: 10px;
   background: var(--be-color-panel-bg, #222);
   color: var(--be-color-text-title, #f2f2f2);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--be-color-panel-border, rgba(255, 255, 255, 0.12));
   text-align: center;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
@@ -199,7 +253,7 @@ body.dark #be-level-blocker-stats-badge {
 #be-level-video-page-overlay .be-level-overlay-desc {
   font-size: 13px;
   line-height: 1.6;
-  opacity: 0.9;
+  color: var(--be-color-text-content, rgba(255, 255, 255, 0.85));
   margin-bottom: 16px;
 }
 #be-level-video-page-overlay .be-level-overlay-actions {
@@ -255,37 +309,42 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
 `
 
   const CACHE_STORAGE_KEY = 'be_level_blocker_cache_v1'
+  const FOLLOWING_STORAGE_PREFIX = 'be_level_blocker_followings_v1_'
+  const FOLLOWING_CACHE_TTL_MS = 30 * 60 * 1000
+  const FOLLOWING_PAGE_SIZE = 50
+  const FOLLOWING_MAX_PAGES = 40
+  const FOLLOWING_PAGE_DELAY_MS = 150
   const MAX_CACHE_ENTRIES = 5000
   const PRUNE_TARGET_ENTRIES = 3600
   const BATCH_MAX_SIZE = 40
   const BATCH_DEBOUNCE_MS = 60
   const SINGLE_CONCURRENCY = 2
   const SINGLE_SPACING_MS = 120
-  const VIEW_CONCURRENCY = 1
-  const VIEW_SPACING_MS = 280
   const RATE_LIMIT_COOLDOWN_MS = 20000
+  const PASSIVE_NOTIFY_DEBOUNCE_MS = 150
 
   class LevelService {
     constructor() {
       this.memoryCache = new Map()
       this.followingSet = new Set()
+      this.followingLoaded = false
+      this.followingLoadPromise = null
       this.bvidToMid = new Map()
       this.aidToMid = new Map()
       this.inFlightLevel = new Map()
-      this.inFlightMidByBvid = new Map()
       this.batchPending = new Map()
       this.batchTimer = null
       this.batchDisabled = false
       this.singleQueue = []
       this.singleActive = 0
-      this.viewQueue = []
-      this.viewActive = 0
       this.cooldownUntil = 0
       this.cacheDays = 7
       this.cacheLoaded = false
       this.persistTimer = null
       this.networkHooked = false
       this.onPassiveDataCallback = null
+      this.pendingNotify = { levelOrFollowChanged: false, ownerChanged: false }
+      this.passiveNotifyTimer = null
     }
 
     setCacheDays(days) {
@@ -294,6 +353,24 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
 
     onPassiveData(callback) {
       this.onPassiveDataCallback = callback
+    }
+
+    schedulePassiveNotify(levelOrFollowChanged, ownerChanged) {
+      if (!levelOrFollowChanged && !ownerChanged) {
+        return
+      }
+      this.pendingNotify.levelOrFollowChanged =
+        this.pendingNotify.levelOrFollowChanged || levelOrFollowChanged
+      this.pendingNotify.ownerChanged = this.pendingNotify.ownerChanged || ownerChanged
+      if (this.passiveNotifyTimer !== null) {
+        return
+      }
+      this.passiveNotifyTimer = window.setTimeout(() => {
+        this.passiveNotifyTimer = null
+        const payload = { ...this.pendingNotify }
+        this.pendingNotify = { levelOrFollowChanged: false, ownerChanged: false }
+        this.onPassiveDataCallback?.(payload)
+      }, PASSIVE_NOTIFY_DEBOUNCE_MS)
     }
 
     ensureCacheLoaded() {
@@ -398,34 +475,51 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
 
     recordLevel(mid, level) {
       if (mid === null || mid === undefined) {
-        return
+        return false
       }
       const key = String(mid)
       if (!/^\d+$/.test(key)) {
-        return
+        return false
       }
       const numLevel = Number(level)
       if (!Number.isInteger(numLevel) || numLevel < 0 || numLevel > 6) {
-        return
+        return false
       }
       this.ensureCacheLoaded()
       const existing = this.memoryCache.get(key)
+      const changed = !existing || existing[0] !== numLevel
       const expiresAt = Date.now() + this.computeTtlMs(numLevel)
       this.memoryCache.delete(key)
       this.memoryCache.set(key, [numLevel, expiresAt])
-      if (!existing || existing[0] !== numLevel) {
+      if (changed) {
         this.schedulePersist()
       }
+      return changed
     }
 
     recordFollowing(mid, following) {
-      if (!mid || !following) {
-        return
+      if (!mid) {
+        return false
       }
       const key = String(mid)
-      if (/^\d+$/.test(key)) {
-        this.followingSet.add(key)
+      if (!/^\d+$/.test(key)) {
+        return false
       }
+      const had = this.followingSet.has(key)
+      if (following) {
+        if (had) {
+          return false
+        }
+        this.followingSet.add(key)
+        this.persistFollowingsCache()
+        return true
+      }
+      if (!had) {
+        return false
+      }
+      this.followingSet.delete(key)
+      this.persistFollowingsCache()
+      return true
     }
 
     isFollowing(mid) {
@@ -435,20 +529,161 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       return this.followingSet.has(String(mid))
     }
 
+    ensureFollowingsLoaded() {
+      const uid = getUID()
+      if (!uid || !/^\d+$/.test(uid)) {
+        this.followingLoaded = true
+        return Promise.resolve()
+      }
+      if (this.followingLoaded) {
+        return Promise.resolve()
+      }
+      if (this.followingLoadPromise) {
+        return this.followingLoadPromise
+      }
+
+      const storageKey = `${FOLLOWING_STORAGE_PREFIX}${uid}`
+      let cacheValid = false
+      try {
+        const raw = localStorage.getItem(storageKey)
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (
+            Array.isArray(parsed.uids) &&
+            typeof parsed.updatedAt === 'number' &&
+            Date.now() - parsed.updatedAt < FOLLOWING_CACHE_TTL_MS
+          ) {
+            parsed.uids.forEach(id => {
+              const strId = String(id)
+              if (/^\d+$/.test(strId)) {
+                this.followingSet.add(strId)
+              }
+            })
+            cacheValid = true
+          }
+        }
+      } catch {
+        // 忽略损坏缓存
+      }
+
+      if (cacheValid) {
+        this.followingLoaded = true
+        return Promise.resolve()
+      }
+
+      this.followingLoadPromise = (async () => {
+        const fetched = new Set()
+        let page = 1
+        let total = Number.POSITIVE_INFINITY
+        let completed = true
+
+        while (fetched.size < total && page <= FOLLOWING_MAX_PAGES) {
+          if (Date.now() < this.cooldownUntil) {
+            completed = false
+            break
+          }
+          try {
+            const json = await getJsonWithCredentials(
+              `https://api.bilibili.com/x/relation/followings?vmid=${uid}&pn=${page}&ps=${FOLLOWING_PAGE_SIZE}&order=desc&order_type=attention`,
+            )
+            if (json?.code === -412 || json?.code === -799) {
+              this.triggerCooldown()
+              completed = false
+              break
+            }
+            if (json?.code !== 0 || !json.data) {
+              completed = false
+              break
+            }
+            total = typeof json.data.total === 'number' ? json.data.total : 0
+            const list = Array.isArray(json.data.list) ? json.data.list : []
+            list.forEach(user => {
+              if (user?.mid !== undefined) {
+                const midStr = String(user.mid)
+                if (/^\d+$/.test(midStr)) {
+                  fetched.add(midStr)
+                }
+              }
+            })
+            if (list.length < FOLLOWING_PAGE_SIZE || fetched.size >= total) {
+              break
+            }
+            page += 1
+            await delay(FOLLOWING_PAGE_DELAY_MS)
+          } catch {
+            completed = false
+            break
+          }
+        }
+
+        let changed = false
+        fetched.forEach(midStr => {
+          if (!this.followingSet.has(midStr)) {
+            this.followingSet.add(midStr)
+            changed = true
+          }
+        })
+
+        if (completed) {
+          this.followingLoaded = true
+          this.persistFollowingsCache()
+        }
+        if (changed) {
+          this.schedulePassiveNotify(true, false)
+        }
+      })().finally(() => {
+        this.followingLoadPromise = null
+      })
+
+      return this.followingLoadPromise
+    }
+
+    waitForFollowingsReady(timeoutMs = 3000) {
+      if (this.followingLoaded) {
+        return Promise.resolve()
+      }
+      return Promise.race([this.ensureFollowingsLoaded(), delay(timeoutMs)])
+    }
+
+    persistFollowingsCache() {
+      const uid = getUID()
+      if (!uid || !/^\d+$/.test(uid) || !this.followingLoaded) {
+        return
+      }
+      try {
+        localStorage.setItem(
+          `${FOLLOWING_STORAGE_PREFIX}${uid}`,
+          JSON.stringify({
+            uids: Array.from(this.followingSet),
+            updatedAt: Date.now(),
+          }),
+        )
+      } catch {
+        // 忽略配额不足
+      }
+    }
+
     recordVideoOwner(videoId, mid) {
       if (!mid) {
-        return
+        return false
       }
       const midStr = String(mid)
       if (!/^\d+$/.test(midStr)) {
-        return
+        return false
       }
-      if (videoId.bvid) {
+      let changed = false
+      if (videoId.bvid && this.bvidToMid.get(videoId.bvid) !== midStr) {
         this.bvidToMid.set(videoId.bvid, midStr)
+        changed = true
       }
-      if (videoId.aid) {
-        this.aidToMid.set(String(videoId.aid), midStr)
+      if (videoId.aid !== undefined && videoId.aid !== null && videoId.aid !== '') {
+        const aidStr = String(videoId.aid)
+        if (this.aidToMid.get(aidStr) !== midStr) {
+          this.aidToMid.set(aidStr, midStr)
+          changed = true
+        }
       }
+      return changed
     }
 
     getCachedOwnerMid(videoId) {
@@ -459,6 +694,13 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
         return this.aidToMid.get(String(videoId.aid)) ?? null
       }
       return null
+    }
+
+    harvestInitialState() {
+      const state = unsafeWindow.__INITIAL_STATE__
+      if (state && typeof state === 'object') {
+        this.harvestFromPayload(state)
+      }
     }
 
     installPassiveNetworkHook() {
@@ -472,6 +714,7 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
         unsafeWindow.fetch = new Proxy(originalFetch, {
           apply: (target, thisArg, args) => {
             const reqUrl = typeof args[0] === 'string' ? args[0] : args[0]?.url ?? ''
+            const reqBody = args[1]?.body
             const promise = target.apply(thisArg, args)
             if (this.shouldInspectApiUrl(reqUrl)) {
               promise
@@ -484,7 +727,7 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
                     .json()
                     .then(json => {
                       if (json && json.code === 0) {
-                        this.harvestFromPayload(json.data ?? json)
+                        this.handleInterceptedPayload(reqUrl, reqBody, json)
                       }
                     })
                     .catch(() => undefined)
@@ -495,6 +738,53 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
           },
         })
       }
+
+      if (unsafeWindow.XMLHttpRequest && !unsafeWindow.__beLevelBlockerXhrHooked) {
+        unsafeWindow.__beLevelBlockerXhrHooked = true
+        const xhrProto = unsafeWindow.XMLHttpRequest.prototype
+        const originalOpen = xhrProto.open
+        const originalSend = xhrProto.send
+        const service = this
+        xhrProto.open = function open(method, url, ...rest) {
+          this.__beLevelUrl = typeof url === 'string' ? url : url?.toString() ?? ''
+          return originalOpen.apply(this, [method, url, ...rest])
+        }
+        xhrProto.send = function send(body) {
+          const url = this.__beLevelUrl ?? ''
+          if (service.shouldInspectApiUrl(url)) {
+            this.addEventListener('load', () => {
+              try {
+                const raw =
+                  this.responseType === '' || this.responseType === 'text'
+                    ? JSON.parse(this.responseText)
+                    : this.response
+                if (raw && raw.code === 0) {
+                  service.handleInterceptedPayload(url, body, raw)
+                }
+              } catch {
+                // 非 JSON 忽略
+              }
+            })
+          }
+          return originalSend.apply(this, [body])
+        }
+      }
+    }
+
+    handleInterceptedPayload(reqUrl, reqBody, json) {
+      if (reqUrl.includes('/x/relation/modify')) {
+        const bodyStr = typeof reqBody === 'string' ? reqBody : ''
+        const params = new URLSearchParams(bodyStr || reqUrl.split('?')[1] || '')
+        const fid = params.get('fid')
+        const act = params.get('act')
+        if (fid && (act === '1' || act === '2')) {
+          if (this.recordFollowing(fid, act === '1')) {
+            this.schedulePassiveNotify(true, false)
+          }
+        }
+        return
+      }
+      this.harvestFromPayload(json.data ?? json)
     }
 
     shouldInspectApiUrl(rawUrl) {
@@ -511,6 +801,7 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
           parsed.pathname.includes('/x/polymer/web-dynamic/') ||
           parsed.pathname.includes('/x/v2/reply') ||
           parsed.pathname.includes('/x/space/') ||
+          parsed.pathname.includes('/x/relation/modify') ||
           parsed.pathname.includes('/account/v1/user/')
         )
       } catch {
@@ -519,7 +810,8 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
     }
 
     harvestFromPayload(root) {
-      let foundNew = false
+      let levelOrFollowChanged = false
+      let ownerChanged = false
       const visited = new Set()
 
       const walk = (node, depth) => {
@@ -535,28 +827,37 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
         }
         const mid = node.mid ?? node.uid
         if (mid && node.level_info && node.level_info.current_level !== undefined) {
-          const before = this.getCachedLevel(mid)
-          this.recordLevel(mid, node.level_info.current_level)
-          if (before === null) {
-            foundNew = true
+          if (this.recordLevel(mid, node.level_info.current_level)) {
+            levelOrFollowChanged = true
           }
         }
         if (mid && typeof node.following === 'boolean' && node.following) {
-          this.recordFollowing(mid, true)
+          if (this.recordFollowing(mid, true)) {
+            levelOrFollowChanged = true
+          }
         }
-        if (node.owner && typeof node.owner === 'object' && node.owner.mid && (node.bvid || node.aid || node.id)) {
-          this.recordVideoOwner(
-            {
-              bvid: typeof node.bvid === 'string' ? node.bvid : undefined,
-              aid: node.aid ?? node.id,
-            },
-            node.owner.mid,
-          )
-          foundNew = true
+        if (
+          node.owner &&
+          typeof node.owner === 'object' &&
+          node.owner.mid &&
+          (node.bvid || node.aid || node.id)
+        ) {
+          if (
+            this.recordVideoOwner(
+              {
+                bvid: typeof node.bvid === 'string' ? node.bvid : undefined,
+                aid: node.aid ?? node.id,
+              },
+              node.owner.mid,
+            )
+          ) {
+            ownerChanged = true
+          }
         }
         if (typeof node.bvid === 'string' && node.mid) {
-          this.recordVideoOwner({ bvid: node.bvid, aid: node.aid }, node.mid)
-          foundNew = true
+          if (this.recordVideoOwner({ bvid: node.bvid, aid: node.aid }, node.mid)) {
+            ownerChanged = true
+          }
         }
         const values = Object.values(node)
         for (let i = 0; i < values.length; i += 1) {
@@ -565,9 +866,9 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       }
 
       walk(root, 0)
-      if (foundNew && this.onPassiveDataCallback) {
-        this.onPassiveDataCallback()
-      }
+      const result = { levelOrFollowChanged, ownerChanged }
+      this.schedulePassiveNotify(levelOrFollowChanged, ownerChanged)
+      return result
     }
 
     getLevel(mid) {
@@ -596,52 +897,6 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
         this.inFlightLevel.delete(key)
       })
       this.inFlightLevel.set(key, promise)
-      return promise
-    }
-
-    resolveMidByBvid(bvid) {
-      const cached = this.bvidToMid.get(bvid)
-      if (cached) {
-        return Promise.resolve(cached)
-      }
-      const inFlight = this.inFlightMidByBvid.get(bvid)
-      if (inFlight) {
-        return inFlight
-      }
-      const promise = this.runInQueue(
-        this.viewQueue,
-        () => this.viewActive,
-        delta => {
-          this.viewActive += delta
-        },
-        VIEW_CONCURRENCY,
-        VIEW_SPACING_MS,
-        async () => {
-          if (Date.now() < this.cooldownUntil) {
-            return null
-          }
-          try {
-            const json = await getJsonWithCredentials(
-              `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
-            )
-            if (json?.code === -412 || json?.code === -799) {
-              this.triggerCooldown()
-              return null
-            }
-            if (json?.code === 0 && json.data?.owner?.mid) {
-              const ownerMid = String(json.data.owner.mid)
-              this.recordVideoOwner({ bvid, aid: json.data.aid }, ownerMid)
-              return ownerMid
-            }
-          } catch {
-            // 不缓存失败结果
-          }
-          return null
-        },
-      ).finally(() => {
-        this.inFlightMidByBvid.delete(bvid)
-      })
-      this.inFlightMidByBvid.set(bvid, promise)
       return promise
     }
 
@@ -793,6 +1048,7 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
         this.persistTimer = null
       }
       this.persistNow()
+      this.persistFollowingsCache()
     }
   }
 
@@ -818,6 +1074,9 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
 
     start() {
       this.active = true
+      if (this.currentOptions.whitelistFollowing) {
+        this.levelService.ensureFollowingsLoaded()
+      }
       if (!this.initialized) {
         this.initialized = true
         forEachCommentItem({
@@ -966,13 +1225,24 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
         this.clearItemState(element)
         return
       }
-      if (this.currentOptions.whitelistFollowing && this.levelService.isFollowing(mid)) {
-        this.clearItemState(element)
-        return
-      }
 
-      const token = `${mid}:${this.currentOptions.minCommentLevel}:${this.currentOptions.hideMode}`
+      const token = `${mid}:${this.currentOptions.minCommentLevel}:${this.currentOptions.hideMode}:${this.currentOptions.whitelistFollowing}:${this.currentOptions.whitelistUids}`
       element.setAttribute(COMMENT_EVAL_TOKEN_ATTR, token)
+
+      if (this.currentOptions.whitelistFollowing && this.ownUid) {
+        await this.levelService.waitForFollowingsReady()
+        if (
+          !this.active ||
+          !element.isConnected ||
+          element.getAttribute(COMMENT_EVAL_TOKEN_ATTR) !== token
+        ) {
+          return
+        }
+        if (this.levelService.isFollowing(mid)) {
+          this.clearItemState(element)
+          return
+        }
+      }
 
       let level = this.extractLevelSync(item)
       if (level === null) {
@@ -1071,6 +1341,10 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
     '.rank-item',
   ].join(', ')
 
+  const HOME_REDESIGN_SELECTOR = '.fresh-home, .minimal-home, .search-home'
+  const NATIVE_HOME_FEED_SELECTOR =
+    'main .feed2 .container, .recommended-container_floor-aside > .container'
+
   class VideoBlocker {
     constructor(levelService, initialOptions, onStatsChange) {
       this.levelService = levelService
@@ -1081,7 +1355,9 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       this.active = false
       this.blockedCount = 0
       this.forceShowAll = false
-      this.domObserver = null
+      this.domObservers = []
+      this.observedRoots = new Set()
+      this.bodyDirectObserver = null
       this.visibilityObserver = null
       this.visibleCards = new WeakSet()
       this.knownCards = new Set()
@@ -1094,8 +1370,12 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
 
     start() {
       this.active = true
+      this.levelService.harvestInitialState()
+      if (this.currentOptions.whitelistFollowing) {
+        this.levelService.ensureFollowingsLoaded()
+      }
       this.initVisibilityObserver()
-      this.initDomObserver()
+      this.initScopedObservers()
       this.initFeedsHook()
       this.initVideoPageCheck()
       this.scheduleScan()
@@ -1103,8 +1383,11 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
 
     stop() {
       this.active = false
-      this.domObserver?.disconnect()
-      this.domObserver = null
+      this.domObservers.forEach(obs => obs.disconnect())
+      this.domObservers = []
+      this.observedRoots.clear()
+      this.bodyDirectObserver?.disconnect()
+      this.bodyDirectObserver = null
       this.visibilityObserver?.disconnect()
       this.visibilityObserver = null
       this.videoPageAbortController?.abort()
@@ -1122,6 +1405,9 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       this.currentOptions = nextOptions
       this.whitelist = parseWhitelistUids(nextOptions.whitelistUids)
       this.dismissedVideoKey = ''
+      if (nextOptions.whitelistFollowing) {
+        this.levelService.ensureFollowingsLoaded()
+      }
       this.reEvaluateAll()
       this.checkCurrentVideoPage()
     }
@@ -1159,6 +1445,120 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       this.updateBlockedCount()
     }
 
+    isNativeHomeFeedHidden() {
+      if (document.URL.replace(window.location.search, '') !== 'https://www.bilibili.com/') {
+        return false
+      }
+      if (!document.body.classList.contains('home-redesign-off')) {
+        if (
+          isComponentEnabled?.('freshHome') ||
+          isComponentEnabled?.('minimalHome') ||
+          isComponentEnabled?.('searchHome') ||
+          Boolean(document.querySelector(HOME_REDESIGN_SELECTOR))
+        ) {
+          return true
+        }
+      }
+      const anchor = document.querySelector('.container > .load-more-anchor')
+      if (anchor && getComputedStyle(anchor).visibility === 'hidden') {
+        return true
+      }
+      const container = document.querySelector(NATIVE_HOME_FEED_SELECTOR)
+      if (!container) {
+        return false
+      }
+      const style = getComputedStyle(container)
+      return (
+        style.visibility === 'hidden' ||
+        style.display === 'none' ||
+        container.getBoundingClientRect().height === 0
+      )
+    }
+
+    getScopedContainerSelector() {
+      const { hostname, pathname } = location
+      if (hostname === 'search.bilibili.com') {
+        return '.search-content, #i_cecream, #app'
+      }
+      if (hostname === 't.bilibili.com') {
+        return '.bili-dyn-home--member, .bili-dyn-list, #app'
+      }
+      if (hostname === 'space.bilibili.com') {
+        return '.space-main, #app'
+      }
+      if (pathname.startsWith('/video/') || pathname.startsWith('/bangumi/play/')) {
+        return '#reco_list, .recommend-list-v1, .right-container, #app'
+      }
+      if (pathname.startsWith('/list/') || pathname.startsWith('/medialist/')) {
+        return '.recommend-list-container, .playlist-container, #app'
+      }
+      return '#i_cecream, .bili-feed4, #app, main'
+    }
+
+    attachSubtreeObserver(root) {
+      if (!root || this.observedRoots.has(root)) {
+        return
+      }
+      this.observedRoots.add(root)
+      const [observer] = childListSubtree(root, records => {
+        const hasRelevantAddition = records.some(record => {
+          const targetEl = record.target
+          if (
+            targetEl?.closest?.('#be-level-blocker-stats-badge, #be-level-video-page-overlay')
+          ) {
+            return false
+          }
+          return Array.from(record.addedNodes).some(node => node.nodeType === Node.ELEMENT_NODE)
+        })
+        if (hasRelevantAddition) {
+          this.scheduleScan()
+        }
+      })
+      this.domObservers.push(observer)
+    }
+
+    async initScopedObservers() {
+      if (!document.body) {
+        return
+      }
+      const selector = this.getScopedContainerSelector()
+      document.querySelectorAll(selector).forEach(root => this.attachSubtreeObserver(root))
+      document
+        .querySelectorAll(HOME_REDESIGN_SELECTOR)
+        .forEach(root => this.attachSubtreeObserver(root))
+
+      if (this.observedRoots.size === 0) {
+        const primary = await select(selector)
+        if (!this.active) {
+          return
+        }
+        if (primary) {
+          this.attachSubtreeObserver(primary)
+        }
+      }
+
+      if (!this.bodyDirectObserver) {
+        const [bodyObs] = childList(document.body, records => {
+          let attachedNew = false
+          records.forEach(record => {
+            record.addedNodes.forEach(node => {
+              if (!(node instanceof HTMLElement)) {
+                return
+              }
+              if (node.matches(HOME_REDESIGN_SELECTOR) || node.matches(selector)) {
+                this.attachSubtreeObserver(node)
+                attachedNew = true
+              }
+            })
+          })
+          if (attachedNew) {
+            this.scheduleScan()
+          }
+        })
+        this.bodyDirectObserver = bodyObs
+      }
+    }
+
     initVisibilityObserver() {
       if (this.visibilityObserver) {
         return
@@ -1177,16 +1577,6 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
         },
         { rootMargin: '450px 0px' },
       )
-    }
-
-    initDomObserver() {
-      if (this.domObserver || !document.body) {
-        return
-      }
-      const [observer] = childListSubtree(document.body, () => {
-        this.scheduleScan()
-      })
-      this.domObserver = observer
     }
 
     initFeedsHook() {
@@ -1216,6 +1606,7 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       urlChange(
         () => {
           if (this.active) {
+            this.levelService.harvestInitialState()
             this.checkCurrentVideoPage()
             this.scheduleScan()
           }
@@ -1225,6 +1616,7 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       videoChange(
         () => {
           if (this.active) {
+            this.levelService.harvestInitialState()
             this.checkCurrentVideoPage()
             this.scheduleScan()
           }
@@ -1249,15 +1641,25 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
 
     scanAllCards() {
       this.harvestSearchPiniaStore()
-      const rawElements = document.querySelectorAll(CARD_UNIT_SELECTOR)
+      const nativeHidden = this.isNativeHomeFeedHidden()
+      const roots =
+        this.observedRoots.size > 0
+          ? Array.from(this.observedRoots).filter(n => n instanceof Element)
+          : [document]
+
       const seenUnits = new Set()
-      rawElements.forEach(el => {
-        const unit = this.normalizeCardUnit(el)
-        if (!unit || seenUnits.has(unit)) {
-          return
-        }
-        seenUnits.add(unit)
-        this.registerCard(unit)
+      roots.forEach(root => {
+        root.querySelectorAll(CARD_UNIT_SELECTOR).forEach(el => {
+          if (nativeHidden && !el.closest(HOME_REDESIGN_SELECTOR)) {
+            return
+          }
+          const unit = this.normalizeCardUnit(el)
+          if (!unit || seenUnits.has(unit)) {
+            return
+          }
+          seenUnits.add(unit)
+          this.registerCard(unit)
+        })
       })
       this.updateBlockedCount()
     }
@@ -1404,12 +1806,22 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
         } catch {
           // 忽略无子元素异常
         }
-        const v3 = el.__vueParentComponent
-        if (v3?.props) {
-          this.readObjectIntoMeta(v3.props, meta)
-        }
-        if (v3?.ctx) {
-          this.readObjectIntoMeta(v3.ctx, meta)
+        let v3 = el.__vueParentComponent
+        for (let hop = 0; hop < 3 && v3 && !meta.mid; hop += 1) {
+          try {
+            if (v3.props) {
+              this.readObjectIntoMeta(v3.props, meta)
+            }
+            if (!meta.mid && v3.ctx) {
+              this.readObjectIntoMeta(v3.ctx, meta)
+            }
+            if (!meta.mid && v3.vnode?.props) {
+              this.readObjectIntoMeta(v3.vnode.props, meta)
+            }
+          } catch {
+            // 忽略 Proxy 异常
+          }
+          v3 = v3.parent
         }
         if (meta.mid) {
           break
@@ -1446,7 +1858,7 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       if (source.type === 'DYNAMIC_TYPE_AV') {
         meta.isVideoDynamic = true
       }
-      const item = source.item ?? source.video ?? source.info ?? source
+      const item = source.item ?? source.video ?? source.videoData ?? source.info ?? source
       const owner = item?.owner
       if (owner?.mid && !meta.mid) {
         meta.mid = String(owner.mid)
@@ -1491,14 +1903,7 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
         return
       }
 
-      let { mid } = meta
-      if (!mid && meta.bvid && this.visibleCards.has(card)) {
-        mid = (await this.levelService.resolveMidByBvid(meta.bvid)) ?? undefined
-        if (!this.active || !card.isConnected) {
-          return
-        }
-      }
-
+      const { mid } = meta
       if (!mid) {
         this.clearCardState(card)
         return
@@ -1514,9 +1919,16 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
         this.clearCardState(card)
         return
       }
-      if (this.currentOptions.whitelistFollowing && this.levelService.isFollowing(mid)) {
-        this.clearCardState(card)
-        return
+
+      if (this.currentOptions.whitelistFollowing && this.ownUid) {
+        await this.levelService.waitForFollowingsReady()
+        if (!this.active || !card.isConnected || card.dataset.beLevelEvalKey !== evalKey) {
+          return
+        }
+        if (this.levelService.isFollowing(mid)) {
+          this.clearCardState(card)
+          return
+        }
       }
 
       let level = this.levelService.getCachedLevel(mid)
@@ -1576,17 +1988,18 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       if (document.URL.replace(window.location.search, '') !== 'https://www.bilibili.com/') {
         return
       }
+      if (this.isNativeHomeFeedHidden()) {
+        return
+      }
       if (this.homePreloadTimer !== null) {
         return
       }
       this.homePreloadTimer = window.setTimeout(() => {
         this.homePreloadTimer = null
-        if (!this.active) {
+        if (!this.active || this.isNativeHomeFeedHidden()) {
           return
         }
-        const container = document.querySelector(
-          'main .feed2 .container, .recommended-container_floor-aside > .container',
-        )
+        const container = document.querySelector(NATIVE_HOME_FEED_SELECTOR)
         if (!container) {
           return
         }
@@ -1636,8 +2049,11 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       if ((this.ownUid && ownerInfo.mid === this.ownUid) || this.whitelist.has(ownerInfo.mid)) {
         return
       }
-      if (this.currentOptions.whitelistFollowing && this.levelService.isFollowing(ownerInfo.mid)) {
-        return
+      if (this.currentOptions.whitelistFollowing && this.ownUid) {
+        await this.levelService.waitForFollowingsReady()
+        if (!this.active || this.levelService.isFollowing(ownerInfo.mid)) {
+          return
+        }
       }
       const videoKey = `${location.pathname}:${ownerInfo.mid}`
       if (this.dismissedVideoKey === videoKey) {
@@ -1809,6 +2225,9 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
     }
     const { options: currentOptions } = getComponentSettings(componentName)
     levelService?.setCacheDays(currentOptions.cacheDays)
+    if (currentOptions.whitelistFollowing) {
+      levelService?.ensureFollowingsLoaded()
+    }
     statsBadge?.setVisible(currentOptions.showFilteredCount)
     commentBlocker?.updateOptions(currentOptions)
     videoBlocker?.updateOptions(currentOptions)
@@ -1824,9 +2243,14 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
     if (!levelService) {
       levelService = new LevelService()
       levelService.installPassiveNetworkHook()
-      levelService.onPassiveData(() => {
-        if (active) {
+      levelService.onPassiveData(({ levelOrFollowChanged, ownerChanged }) => {
+        if (!active) {
+          return
+        }
+        if (ownerChanged || levelOrFollowChanged) {
           videoBlocker?.reEvaluateAll()
+        }
+        if (levelOrFollowChanged) {
           commentBlocker?.reEvaluateAll()
         }
       })
@@ -1835,6 +2259,9 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
       })
     }
     levelService.setCacheDays(currentOptions.cacheDays)
+    if (currentOptions.whitelistFollowing) {
+      levelService.ensureFollowingsLoaded()
+    }
 
     if (!statsBadge) {
       statsBadge = new StatsBadge(showAll => {
@@ -1844,19 +2271,23 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
     }
     statsBadge.setVisible(currentOptions.showFilteredCount)
 
-    if (!commentBlocker) {
-      commentBlocker = new CommentBlocker(levelService, currentOptions, syncStats)
-    } else {
-      commentBlocker.updateOptions(currentOptions)
+    if (matchCurrentPage(commentPageUrls)) {
+      if (!commentBlocker) {
+        commentBlocker = new CommentBlocker(levelService, currentOptions, syncStats)
+      } else {
+        commentBlocker.updateOptions(currentOptions)
+      }
+      commentBlocker.start()
     }
-    commentBlocker.start()
 
-    if (!videoBlocker) {
-      videoBlocker = new VideoBlocker(levelService, currentOptions, syncStats)
-    } else {
-      videoBlocker.updateOptions(currentOptions)
+    if (matchCurrentPage(videoListUrls)) {
+      if (!videoBlocker) {
+        videoBlocker = new VideoBlocker(levelService, currentOptions, syncStats)
+      } else {
+        videoBlocker.updateOptions(currentOptions)
+      }
+      videoBlocker.start()
     }
-    videoBlocker.start()
 
     syncStats()
   }
@@ -1884,7 +2315,7 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
     displayName,
     description: {
       'zh-CN':
-        '按 B 站账号等级自动屏蔽低等级 UP 主发布的视频与评论区评论/回复，支持首页推荐、分区、热门排行、搜索、视频相关推荐、动态与评论区（兼容新版 Shadow DOM）。',
+        '按 B 站账号等级自动屏蔽低等级 UP 主发布的视频与评论区评论/回复，支持首页推荐（兼容首页改版）、分区、热门排行、搜索、视频相关推荐、动态、空间及评论区（兼容新版 Shadow DOM）。',
     },
     author: {
       name: 'lyfiiu',
@@ -1892,11 +2323,7 @@ bili-comment-reply-renderer.be-level-blocked:not(.be-level-force-show),
     },
     tags: [componentsTags.utils, componentsTags.feeds],
     options,
-    urlExclude: [
-      /^https:\/\/passport\.bilibili\.com\//,
-      /^https:\/\/player\.bilibili\.com\//,
-      /^https:\/\/www\.bilibili\.com\/blackboard\/newplayer\.html/,
-    ],
+    urlInclude: componentUrlInclude,
     instantStyles: [
       {
         name: componentName,
